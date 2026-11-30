@@ -1,4 +1,3 @@
-# Xcode 27 refuses deployment targets below iOS 15.0 (same minimum as Cake Wallet)
 platform :ios, '15.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
@@ -41,8 +40,7 @@ post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
 
-    # Several pods still declare iOS 9-13 (or inherit it once flutter_additional_ios_build_settings
-    # removes the setting); raise them to the app's minimum, never lower.
+    # Set dependencies minimum to 15.0.
     target.build_configurations.each do |config|
       if config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.0
         config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'

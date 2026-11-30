@@ -31,7 +31,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Authenticate with FaceID instead of pin</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Used only if you choose to import a photo. Cupcake never shares your photos.</string>
+	<string>Used only if you choose to import a photo to scan QR code.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
