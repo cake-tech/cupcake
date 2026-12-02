@@ -6,7 +6,7 @@ jobs:
   app_android:
     runs-on: ubuntu-latest
     env:
-      ANDROID_NDK_VERSION: 28.2.13676358
+      ANDROID_NDK_VERSION: 29.0.14206865
     steps:
       - uses: actions/checkout@v4
         with:
