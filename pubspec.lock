@@ -29,10 +29,11 @@ packages:
   animated_reorderable_list:
     dependency: transitive
     description:
-      name: animated_reorderable_list
-      sha256: "5de5cca556a8c9c8f7b65234ae4b683593dc6e167db498744a5e389302f24d13"
-      url: "https://pub.dev"
-    source: hosted
+      path: "."
+      ref: e07a13f532d1ca2901d06586126b25716336cd11
+      resolved-ref: e07a13f532d1ca2901d06586126b25716336cd11
+      url: "https://github.com/hhanh00/animated_reorderable_list.git"
+    source: git
     version: "1.3.0"
   ansicolor:
     dependency: transitive
@@ -1549,8 +1550,8 @@ packages:
     dependency: transitive
     description:
       path: rust_builder
-      ref: cb3e96f10e58a8fc8632b40636a0c64aa21fb653
-      resolved-ref: cb3e96f10e58a8fc8632b40636a0c64aa21fb653
+      ref: "69a83bb52637f6032739d7b55cdb53223cc66351"
+      resolved-ref: "69a83bb52637f6032739d7b55cdb53223cc66351"
       url: "https://github.com/cake-tech/zkool2"
     source: git
     version: "0.0.1"
@@ -2092,11 +2093,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: cb3e96f10e58a8fc8632b40636a0c64aa21fb653
-      resolved-ref: cb3e96f10e58a8fc8632b40636a0c64aa21fb653
+      ref: "69a83bb52637f6032739d7b55cdb53223cc66351"
+      resolved-ref: "69a83bb52637f6032739d7b55cdb53223cc66351"
       url: "https://github.com/cake-tech/zkool2"
     source: git
-    version: "6.35.0"
+    version: "6.39.1-rc"
 sdks:
   dart: ">=3.10.3 <4.0.0"
   flutter: ">=3.38.4"
