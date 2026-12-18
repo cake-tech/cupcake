@@ -23,8 +23,7 @@ class URQrProgress {
     return URQrProgress(
       expectedPartCount: ur.count,
       processedPartsCount: ur.inputs.length,
-      receivedPartIndexes:
-          ur.inputs.map((final e) => int.tryParse(e.split("/")[1].split("-")[0]) ?? 0).toList(),
+      receivedPartIndexes: ur.receivedPartIndexes,
       percentage: ur.progress,
     );
   }
