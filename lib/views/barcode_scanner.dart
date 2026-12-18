@@ -35,7 +35,7 @@ class BarcodeScanner extends AbstractView {
             if (ur.inputs.isNotEmpty)
               Center(
                 child: Text(
-                  "${ur.inputs.length}/${ur.count}",
+                  "${ur.receivedPartIndexes.length}/${ur.count}",
                   style: T.textTheme.displayLarge?.copyWith(color: Colors.white),
                 ),
               ),
