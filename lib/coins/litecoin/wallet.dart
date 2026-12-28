@@ -147,6 +147,9 @@ class LitecoinWallet implements CoinWallet {
       case 'psbt' || '':
         final psbtB64 = ur.base64;
         final resp = await CwMweb.psbtGetRecipients(PsbtGetRecipientsRequest(psbtB64: psbtB64));
+        if (resp.recipient.any((final r) => r.address == 'ltcmweb1')) {
+          throw Exception('Refusing to sign. Unknown recipient address.');
+        }
 
         final Map<LitecoinAddress, LitecoinAmount> destMap = {};
         for (final recipient in resp.recipient) {
