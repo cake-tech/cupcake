@@ -125,7 +125,16 @@ class UnconfirmedTransactionView {
                 ],
               ),
             ),
-            _buildContent(context),
+            // Everything that gets signed has to be reachable, also on a small screen
+            Flexible(
+              child: Scrollbar(
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  primary: true,
+                  child: _buildContent(context),
+                ),
+              ),
+            ),
             _buildFooter(context),
           ],
         ),
@@ -147,6 +156,8 @@ class UnconfirmedTransactionView {
           const SizedBox(height: 8),
           ListView.separated(
             shrinkWrap: true,
+            primary: false,
+            physics: const NeverScrollableScrollPhysics(),
             itemCount: viewModel.destMap.length,
             separatorBuilder: (final context, final index) => const SizedBox(height: 8),
             itemBuilder: (final context, final index) {
@@ -155,6 +166,7 @@ class UnconfirmedTransactionView {
               final amount = viewModel.destMap[address]!;
               return _buildAddressTile(
                 context,
+                title: address.label.label.isEmpty ? 'Address' : address.label.label,
                 address: address.address,
                 amount: amount.toString(),
               );
@@ -207,6 +219,7 @@ class UnconfirmedTransactionView {
 
   Widget _buildAddressTile(
     final BuildContext context, {
+    required final String title,
     required final String address,
     required final String amount,
   }) {
@@ -234,7 +247,7 @@ class UnconfirmedTransactionView {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Address', style: itemTitleTextStyle),
+              Text(title, style: itemTitleTextStyle),
               Text(amount, style: itemTitleTextStyle),
             ],
           ),
@@ -242,8 +255,6 @@ class UnconfirmedTransactionView {
           Text.rich(
             formattedAddress(address),
             style: addressTextStyle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
