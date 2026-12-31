@@ -1,9 +1,13 @@
+import 'package:cupcake/utils/formatter_address.dart';
 import 'package:flutter/material.dart';
 
 class Address {
   Address(this.label, this.address);
   final AddressLabel label;
   final String address;
+
+  /// How the confirm sheet writes it.
+  TextSpan get formatted => formattedAddress(address);
 
   @override
   String toString() {

@@ -5,7 +5,6 @@ import 'package:cupcake/coins/abstract/address.dart';
 import 'package:cupcake/coins/abstract/amount.dart';
 import 'package:cupcake/coins/abstract/wallet.dart';
 import 'package:cupcake/l10n/app_localizations.dart';
-import 'package:cupcake/utils/formatter_address.dart';
 import 'package:cupcake/view_model/unconfirmed_transaction_view_model.dart';
 import 'package:cupcake/views/widgets/guarded_gesture_detector.dart';
 import 'package:flutter/material.dart';
@@ -167,7 +166,7 @@ class UnconfirmedTransactionView {
               return _buildAddressTile(
                 context,
                 title: address.label.label.isEmpty ? 'Address' : address.label.label,
-                address: address.address,
+                address: address.formatted,
                 amount: amount.toString(),
               );
             },
@@ -220,7 +219,7 @@ class UnconfirmedTransactionView {
   Widget _buildAddressTile(
     final BuildContext context, {
     required final String title,
-    required final String address,
+    required final TextSpan address,
     required final String amount,
   }) {
     final itemTitleTextStyle = Theme.of(context).textTheme.bodyMedium!.copyWith(
@@ -253,7 +252,7 @@ class UnconfirmedTransactionView {
           ),
           const SizedBox(height: 8),
           Text.rich(
-            formattedAddress(address),
+            address,
             style: addressTextStyle,
           ),
         ],
