@@ -11,10 +11,15 @@ Bip32Slip10Secp256k1 _account({final String passphrase = ''}) => Bip32Slip10Secp
 
 BitcoinCashPsbt _parse(final String hex) => BitcoinCashPsbt.parse(BytesUtils.fromHexString(hex));
 
-/// [referencePsbt] with [from] replaced, which has to be in there exactly [times] times.
-String _changed(final String from, final String to, {final int times = 1}) {
-  expect(from.allMatches(referencePsbt), hasLength(times));
-  return referencePsbt.replaceAll(from, to);
+/// [psbt] with [from] replaced, which has to be in there exactly [times] times.
+String _changed(
+  final String from,
+  final String to, {
+  final int times = 1,
+  final String psbt = referencePsbt,
+}) {
+  expect(from.allMatches(psbt), hasLength(times));
+  return psbt.replaceAll(from, to);
 }
 
 /// Changes the first previous transaction and lets the input point to the new id.
@@ -44,7 +49,7 @@ void main() {
       final recipients = psbt.recipients(account);
 
       expect(psbt.fee, 600);
-      expect(psbt.hasTokens, isFalse);
+      expect(recipients.map((final r) => r.token).nonNulls, isEmpty);
       expect(recipients.map((final r) => r.amount), [50000, 20000, 10000, 0, 24400]);
       expect(recipients.map((final r) => r.address).nonNulls, referenceAddresses);
       expect(recipients.map((final r) => r.memo), [null, null, null, 'cupcake', null]);
@@ -252,17 +257,102 @@ void main() {
   });
 
   group('CashTokens', () {
-    test('are seen in an output', () {
-      expect(_parse(_changed('096a0763', '09ef0763')).hasTokens, isTrue);
+    // The amounts of MUSD as they are in the bytes: the coin holds 100.000000
+    const received = 'fe204bbc00';
+    const change = 'fee0953905';
+    const unknown = '201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201';
+    const nft = '$unknown' '710201ff05';
+
+    String changed(final String from, final String to, {final int times = 1}) =>
+        _changed(from, to, times: times, psbt: referenceTokenPsbt);
+
+    /// Only the output changes, not the coin that is spent.
+    String changedOutput(final String from, final String to) {
+      expect(from.length, to.length);
+      return referenceTokenPsbt.replaceFirst(from, to);
+    }
+
+    final refusesTokens = _refuses('create or destroy CashTokens');
+
+    test('are shown with their output', () {
+      final psbt = _parse(referenceTokenPsbt);
+      final recipients = psbt.recipients(account);
+
+      expect(psbt.fee, 800);
+      expect(recipients.map((final r) => r.address), referenceTokenAddresses);
+      expect(recipients.map((final r) => r.amount), [1000, 1000, 1000, 43000]);
+      expect(recipients.map((final r) => r.isChange), [false, false, true, true]);
+      expect(
+        recipients.map((final r) => r.token?.category),
+        [referenceMusd, referenceUnknownToken, referenceMusd, null],
+      );
+      expect(
+        recipients.map((final r) => r.token?.amount.toInt()),
+        [12340000, 5, 87660000, null],
+      );
+      expect(recipients.map((final r) => r.token?.commitmentInHex), [null, '01ff', null, null]);
     });
 
-    test('are seen in a coin that is spent', () {
-      expect(_parse(_changedPrevious('1976a914086a', '19efa914086a')).hasTokens, isTrue);
+    test('are signed like libauth signs them', () {
+      final signed = _parse(referenceTokenPsbt).sign(account);
+      expect(BytesUtils.toHexString(signed), referenceSignedTokenPsbt);
     });
 
-    test('are not signed', () {
-      final psbt = _parse(_changed('096a0763', '09ef0763'));
-      expect(() => psbt.sign(account), _refuses('CashTokens are not supported yet'));
+    test('may not get more or less by one unit', () {
+      expect(() => _parse(changed(received, 'fe214bbc00')), refusesTokens);
+      expect(() => _parse(changed(received, 'fe1f4bbc00')), refusesTokens);
+      expect(() => _parse(changed(change, 'fee1953905')), refusesTokens);
+      // One unit less for the recipient and one more for the change is a transfer again
+      final psbt = _parse(
+        _changed(change, 'fee1953905', psbt: changed(received, 'fe1f4bbc00')),
+      );
+      expect(psbt.recipients(account).first.token!.amount.toInt(), 12339999);
+    });
+
+    test('may not get lost in an output without a token', () {
+      // The change of the tokens becomes a memo of the same length
+      final offset = referenceTokenPsbt.indexOf('ef706e', referenceTokenPsbt.indexOf(nft));
+      expect(
+        () => _parse(referenceTokenPsbt.replaceFirst('ef70', '6a3e', offset)),
+        refusesTokens,
+      );
+    });
+
+    test('of another category do not count', () {
+      expect(
+        () => _parse(changedOutput('ef706e2119', 'ef716e2119')),
+        refusesTokens,
+      );
+    });
+
+    test('may not lose or change an NFT', () {
+      for (final other in [
+        '710201fe05', // another commitment
+        '700201ff05', // no capability
+        '720201ff05', // the right to mint
+      ]) {
+        expect(() => _parse(changedOutput(nft, '$unknown$other')), refusesTokens, reason: other);
+      }
+    });
+
+    test('that are broken are refused', () {
+      for (final other in [
+        'f10201ff05', // a reserved bit
+        '730201ff05', // a capability that does not exist
+        '510201ff05', // a commitment without an NFT
+        '713f01ff05', // cut
+      ]) {
+        expect(
+          () => _parse(changedOutput(nft, '$unknown$other')),
+          _refuses('broken CashToken'),
+          reason: other,
+        );
+      }
+      // An amount that needs one byte, written with three
+      expect(
+        () => _parse(changedOutput(nft, '${unknown}30fd050005')),
+        _refuses('broken CashToken'),
+      );
     });
   });
 }

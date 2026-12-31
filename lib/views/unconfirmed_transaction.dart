@@ -245,9 +245,13 @@ class UnconfirmedTransactionView {
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 16,
             children: [
               Text(title, style: itemTitleTextStyle),
-              Text(amount, style: itemTitleTextStyle),
+              Flexible(
+                child: Text(amount, textAlign: TextAlign.end, style: itemTitleTextStyle),
+              ),
             ],
           ),
           const SizedBox(height: 8),

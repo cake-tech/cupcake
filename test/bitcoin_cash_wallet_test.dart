@@ -1,11 +1,15 @@
 import 'dart:io';
 
+import 'package:bitcoin_base/bitcoin_base.dart' show CashToken, CashTokenUtils;
 import 'package:blockchain_utils/blockchain_utils.dart';
 import 'package:cupcake/coins/abstract/coin.dart';
+import 'package:cupcake/coins/bitcoin_cash/address.dart';
+import 'package:cupcake/coins/bitcoin_cash/amount.dart';
 import 'package:cupcake/coins/bitcoin_cash/coin.dart';
 import 'package:cupcake/coins/bitcoin_cash/creation/new_wallet.dart';
 import 'package:cupcake/coins/bitcoin_cash/creation/restore_wallet.dart';
 import 'package:cupcake/coins/bitcoin_cash/psbt.dart';
+import 'package:cupcake/coins/bitcoin_cash/token.dart';
 import 'package:cupcake/coins/bitcoin_cash/wallet.dart';
 import 'package:cupcake/coins/bitcoin_cash/wallet_info.dart';
 import 'package:cupcake/l10n/app_localizations.dart';
@@ -14,6 +18,7 @@ import 'package:cupcake/themes/base_theme.dart';
 import 'package:cupcake/utils/filesystem.dart';
 import 'package:cupcake/utils/types.dart';
 import 'package:cupcake/utils/urqr.dart';
+import 'package:cupcake/views/unconfirmed_transaction.dart';
 import 'package:cupcake/views/widgets/urqr.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,8 +29,16 @@ import 'package:ur/ur_encoder.dart';
 
 import 'bitcoin_cash_reference.dart';
 
+const _pusd = '2469acc5afa4b10cb5b5c04afb89c3a3ffd61c5da9c01e26d00951cae2a02544';
+
 BitcoinCashWallet _wallet({final String passphrase = ''}) =>
     BitcoinCashWallet(seed: referenceSeed, passphrase: passphrase, walletName: 'savings');
+
+CashToken _token(final String category, final BigInt amount) => CashToken(
+      category: category,
+      amount: amount,
+      bitfield: CashTokenUtils.buildBitfield(hasAmount: true),
+    );
 
 URQRData _request(final String psbt, {final String tag = 'psbt'}) {
   final cbor = CBOREncoder()..encodeBytes(Uint8List.fromList(BytesUtils.fromHexString(psbt)));
@@ -172,14 +185,35 @@ void main() {
     ]);
   });
 
+  group('the amount of a token', () {
+    String amount(final String category, final BigInt amount) =>
+        BitcoinCashTokenAmount(1000, _token(category, amount)).toString().split('\n').first;
+
+    test('has the decimals that the token has', () {
+      expect(amount(referenceMusd, BigInt.one), '0.000001 MUSD');
+      expect(amount(referenceMusd, BigInt.from(999999)), '0.999999 MUSD');
+      expect(amount(referenceMusd, BigInt.from(1000000)), '1.000000 MUSD');
+      expect(amount(referenceMusd, CashTokenUtils.maxTokenAmount), '9223372036854.775807 MUSD');
+      expect(amount(_pusd, BigInt.from(99)), '0.99 PUSD');
+      expect(amount(_pusd, BigInt.from(100)), '1.00 PUSD');
+    });
+
+    test('is a number of units when nobody knows the token', () {
+      expect(amount(referenceUnknownToken, BigInt.one), '1 units');
+    });
+  });
+
   group('signing refuses', () {
-    test('CashTokens, which the screen could not show', () {
+    test('a token in an output without an address', () {
       final psbt = BitcoinCashPsbt.parse(
-        BytesUtils.fromHexString(referencePsbt.replaceFirst('096a0763', '09ef0763')),
+        BytesUtils.fromHexString(
+          // The NFT goes to an OP_RETURN, where nobody can spend it again
+          referenceTokenPsbt.replaceFirst('ff05aa20', 'ff056a21'),
+        ),
       );
       expect(
         () => _wallet().destinations(psbt),
-        throwsA(predicate((final e) => '$e'.contains('CashTokens are not supported yet'))),
+        throwsA(predicate((final e) => '$e'.contains('Unknown recipient address'))),
       );
     });
 
@@ -204,7 +238,10 @@ void main() {
       await lato.load();
     });
 
-    Future<void> open(final WidgetTester tester, final URQRData request) async {
+    Future<void> open(
+      final WidgetTester tester,
+      final Future<void> Function(BuildContext context) show,
+    ) async {
       // A small phone, to see that nothing gets cut
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;
@@ -217,7 +254,7 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: Builder(
             builder: (final context) => TextButton(
-              onPressed: () => _wallet().handleUR(context, request),
+              onPressed: () => show(context),
               child: const Text('scan'),
             ),
           ),
@@ -227,25 +264,16 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('shows everything and gives the signed payment as a QR code', (final tester) async {
-      await open(tester, _request(referencePsbt));
+    Future<void> scan(final WidgetTester tester, final String psbt) =>
+        open(tester, (final context) => _wallet().handleUR(context, _request(psbt)));
 
-      final texts = tester
-          .widgetList<RichText>(find.byType(RichText))
-          .map((final text) => text.text.toPlainText().replaceAll(' ', ''))
-          .toList();
-      expect(
-        texts,
-        containsAllInOrder([
-          ...['Fee', '0.00000600'],
-          ...['Address', '0.00050000', referenceAddresses[0]],
-          ...['Address', '0.00020000', referenceAddresses[1]],
-          ...['Address', '0.00010000', referenceAddresses[2]],
-          ...['OP_RETURN', '0.00000000', 'cupcake'],
-          ...['Change', '0.00024400', referenceAddresses[3]],
-        ]),
-      );
+    List<String> texts(final WidgetTester tester) => tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((final text) => text.text.toPlainText().replaceAll(' ', ''))
+        .toList();
 
+    /// Swipes and reads the signed payment from the QR code.
+    Future<String> confirm(final WidgetTester tester) async {
       final slider = find.text(L.swipe_to_confirm);
       expect(tester.getBottomLeft(slider).dy, lessThan(568));
       await tester.timedDrag(
@@ -260,9 +288,67 @@ void main() {
       final frames = tester.widget<URQR>(find.byType(URQR)).frames;
       expect(frames.length, greaterThan(1));
       expect(frames.every((final frame) => frame.startsWith('ur:psbt/')), isTrue);
-      expect(BytesUtils.toHexString(URQRData.parse(frames).data), referenceSignedPsbt);
 
       await tester.pumpWidget(const SizedBox());
+      return BytesUtils.toHexString(URQRData.parse(frames).data);
+    }
+
+    testWidgets('shows everything and gives the signed payment as a QR code', (final tester) async {
+      await scan(tester, referencePsbt);
+
+      expect(
+        texts(tester),
+        containsAllInOrder([
+          ...['Fee', '0.00000600'],
+          ...['Address', '0.00050000', referenceAddresses[0]],
+          ...['Address', '0.00020000', referenceAddresses[1]],
+          ...['Address', '0.00010000', referenceAddresses[2]],
+          ...['OP_RETURN', '0.00000000', 'cupcake'],
+          ...['Change', '0.00024400', referenceAddresses[3]],
+        ]),
+      );
+
+      expect(await confirm(tester), referenceSignedPsbt);
+    });
+
+    testWidgets('shows CashTokens with what they are', (final tester) async {
+      await scan(tester, referenceTokenPsbt);
+
+      expect(
+        texts(tester),
+        containsAllInOrder([
+          ...['Fee', '0.00000800'],
+          ...['Address', '12.340000MUSD\n0.00001000BCH', referenceTokenAddresses[0]],
+          ...['Address', '5units\n1NFT\n0.00001000BCH'],
+          '${referenceTokenAddresses[1]}\nUnknowntoken$referenceUnknownToken\nNFT(mutable)01ff',
+          ...['Change', '87.660000MUSD\n0.00001000BCH', referenceTokenAddresses[2]],
+          ...['Change', '0.00043000', referenceTokenAddresses[3]],
+        ]),
+      );
+      expect(tester.takeException(), isNull);
+      expect(await confirm(tester), referenceSignedTokenPsbt);
+    });
+
+    testWidgets('has room for the largest amount of a token', (final tester) async {
+      final most = CashTokenUtils.maxTokenAmount;
+      await open(
+        tester,
+        (final context) => UnconfirmedTransactionView(
+          wallet: _wallet(),
+          fee: BitcoinCashAmount(800),
+          destMap: {
+            for (final category in [referenceMusd, referenceUnknownToken])
+              BitcoinCashAddress(ChangeLabel(), category):
+                  BitcoinCashTokenAmount(1000, _token(category, most)),
+          },
+          confirmCallback: (final _) {},
+          cancelCallback: (final _) {},
+        ).pushReplacement(context),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(texts(tester), contains('9223372036854.775807MUSD\n0.00001000BCH'));
+      expect(texts(tester), contains('9223372036854775807units\n0.00001000BCH'));
     });
 
     testWidgets('shows a memo as it is, not in groups like an address', (final tester) async {
@@ -270,7 +356,7 @@ void main() {
       final request = referencePsbt
           .replaceFirst('70736274ff0100fdfe00', '70736274ff0100fd0001')
           .replaceFirst('096a0763757063616b65', '0b6a0968656c6c6ff09f918d');
-      await open(tester, _request(request));
+      await scan(tester, request);
 
       expect(tester.takeException(), isNull);
       expect(find.text('hello\u{1f44d}', findRichText: true), findsOneWidget);

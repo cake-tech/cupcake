@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:bitcoin_base/bitcoin_base.dart';
 import 'package:blockchain_utils/blockchain_utils.dart';
+import 'package:flutter/foundation.dart';
 
 /// SIGHASH_ALL | SIGHASH_FORKID, the only signature type this wallet makes.
 ///
@@ -21,8 +21,6 @@ const _inputFinalScriptSig = 0x07;
 const _inputFinalWitness = 0x08;
 const _outputDerivation = 0x02;
 
-/// First byte of a locking script that carries a CashToken.
-const _tokenPrefix = 0xef;
 const _opReturn = 0x6a;
 
 /// No wallet restored from the seed looks for coins this far up the change chain.
@@ -72,9 +70,16 @@ class BitcoinCashPsbt {
       throw const BitcoinCashPsbtException("The transaction request has data after its end.");
     }
 
-    return BitcoinCashPsbt._(global, transaction, inputs, outputs, [
+    final spent = [
       for (var i = 0; i < inputs.length; i++) _spentOutput(transaction.inputs[i], inputs[i]),
-    ]);
+    ];
+    if (!mapEquals(_countTokens(spent), _countTokens(transaction.outputs))) {
+      throw const BitcoinCashPsbtException(
+        "Refusing to sign. The transaction would create or destroy CashTokens.",
+      );
+    }
+
+    return BitcoinCashPsbt._(global, transaction, inputs, outputs, spent);
   }
 
   static const _magic = [0x70, 0x73, 0x62, 0x74, 0xff];
@@ -110,7 +115,20 @@ class BitcoinCashPsbt {
     return _Transaction.parse(rawPrevious).outputs[input.index];
   }
 
-  bool get hasTokens => [..._spent, ..._transaction.outputs].any((final output) => output.hasToken);
+  /// How much of every category there is, and how many of every NFT.
+  static Map<String, BigInt> _countTokens(final List<_Output> outputs) {
+    final counts = <String, BigInt>{};
+    void count(final String what, final BigInt amount) =>
+        counts.update(what, (final sum) => sum + amount, ifAbsent: () => amount);
+
+    for (final token in outputs.map((final output) => output.token).nonNulls) {
+      count(token.category, token.amount);
+      if (token.hasNFT) {
+        count("${token.category} ${token.capability} ${token.commitmentInHex}", BigInt.one);
+      }
+    }
+    return counts;
+  }
 
   int get fee {
     final fee = _sum(_spent) - _sum(_transaction.outputs);
@@ -130,6 +148,7 @@ class BitcoinCashPsbt {
             address: _transaction.outputs[i].address,
             memo: _transaction.outputs[i].memo,
             amount: _transaction.outputs[i].amount,
+            token: _transaction.outputs[i].token,
             isChange: _outputs[i].findKey(
                   account,
                   _outputDerivation,
@@ -142,12 +161,6 @@ class BitcoinCashPsbt {
 
   /// The same request with every input signed and finalized.
   Uint8List sign(final Bip32Slip10Secp256k1 account) {
-    if (hasTokens) {
-      throw const BitcoinCashPsbtException(
-        "Refusing to sign. CashTokens are not supported yet.",
-      );
-    }
-
     final signedInputs = <_KeyMap>[];
     for (var i = 0; i < _inputs.length; i++) {
       final key = _inputs[i].findKey(account, _inputDerivation, _spent[i].publicKeyHash);
@@ -195,6 +208,7 @@ class BitcoinCashPsbt {
         for (final input in _transaction.inputs) ...input.sequence,
       ]),
       ...input.outpoint,
+      ...?spent.token?.toBytes(),
       ...IntUtils.encodeVarint(spent.script.length),
       ...spent.script,
       ...spent.amountBytes,
@@ -213,6 +227,7 @@ class BitcoinCashPsbtOutput {
     required this.address,
     required this.memo,
     required this.amount,
+    required this.token,
     required this.isChange,
   });
 
@@ -222,6 +237,7 @@ class BitcoinCashPsbtOutput {
   /// The data of an OP_RETURN output, as text where it is text.
   final String? memo;
   final int amount;
+  final CashToken? token;
   final bool isChange;
 }
 
@@ -341,17 +357,40 @@ class _Input {
 }
 
 class _Output {
-  _Output(this.bytes, this.amountBytes, this.script);
+  _Output(this.bytes, this.amountBytes, this.token, this.script);
 
   factory _Output.read(final _Reader reader) {
     final start = reader.position;
     final amountBytes = reader.take(8);
-    final script = reader.take(reader.varint());
-    return _Output(reader.since(start), amountBytes, script);
+    final tokenAndScript = reader.take(reader.varint());
+    final (token, length) = _readToken(tokenAndScript);
+    return _Output(
+      reader.since(start),
+      amountBytes,
+      token,
+      Uint8List.sublistView(tokenAndScript, length),
+    );
+  }
+
+  /// The token in front of a script, and how many bytes it takes.
+  static (CashToken?, int) _readToken(final Uint8List bytes) {
+    try {
+      final result = CashToken.fromRaw(bytes);
+      final (token, length) = (result.item1, result.item2);
+      if (token == null || BytesUtils.bytesEqual(token.toBytes(), bytes.sublist(0, length))) {
+        return (token, length);
+      }
+    } catch (_) {
+      // The library throws different errors, depending on what is wrong
+    }
+    throw const BitcoinCashPsbtException("The transaction request holds a broken CashToken.");
   }
 
   final Uint8List bytes;
   final Uint8List amountBytes;
+  final CashToken? token;
+
+  /// The locking script without the token in front of it.
   final Uint8List script;
 
   int get amount {
@@ -366,8 +405,6 @@ class _Output {
   }
 
   static const _maxMoney = 21000000 * 100000000;
-
-  bool get hasToken => script.isNotEmpty && script.first == _tokenPrefix;
 
   /// OP_DUP OP_HASH160 <20 bytes> OP_EQUALVERIFY OP_CHECKSIG
   Uint8List? get publicKeyHash => _hashBetween([0x76, 0xa9, 0x14], 20, [0x88, 0xac]);
@@ -386,15 +423,23 @@ class _Output {
     final scriptHash = _hashBetween([0xa9, 0x14], 20, [0x87]);
     final scriptHash32 = _hashBetween([0xaa, 0x20], 32, [0x87]);
 
+    // An address that can receive tokens has a type of its own
+    final hasToken = token != null;
     final BitcoinBaseAddress address;
     if (keyHash != null) {
-      address = P2pkhAddress.fromHash160(h160: BytesUtils.toHexString(keyHash));
+      address = P2pkhAddress.fromHash160(
+        h160: BytesUtils.toHexString(keyHash),
+        type: hasToken ? P2pkhAddressType.p2pkhwt : P2pkhAddressType.p2pkh,
+      );
     } else if (scriptHash != null) {
-      address = P2shAddress.fromHash160(h160: BytesUtils.toHexString(scriptHash));
+      address = P2shAddress.fromHash160(
+        h160: BytesUtils.toHexString(scriptHash),
+        type: hasToken ? P2shAddressType.p2pkhInP2shwt : P2shAddressType.p2pkhInP2sh,
+      );
     } else if (scriptHash32 != null) {
       address = P2shAddress.fromHash160(
         h160: BytesUtils.toHexString(scriptHash32),
-        type: P2shAddressType.p2pkhInP2sh32,
+        type: hasToken ? P2shAddressType.p2pkhInP2sh32wt : P2shAddressType.p2pkhInP2sh32,
       );
     } else {
       return null;

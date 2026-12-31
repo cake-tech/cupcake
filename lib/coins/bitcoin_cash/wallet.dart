@@ -10,6 +10,7 @@ import 'package:cupcake/coins/bitcoin_cash/address.dart';
 import 'package:cupcake/coins/bitcoin_cash/amount.dart';
 import 'package:cupcake/coins/bitcoin_cash/coin.dart';
 import 'package:cupcake/coins/bitcoin_cash/psbt.dart';
+import 'package:cupcake/coins/bitcoin_cash/token.dart';
 import 'package:cupcake/coins/bitcoin_cash/wallet_info.dart';
 import 'package:cupcake/utils/types.dart';
 import 'package:cupcake/utils/urqr.dart';
@@ -120,23 +121,25 @@ class BitcoinCashWallet implements CoinWallet {
   /// What the user has to confirm, the change included.
   @visibleForTesting
   Map<BitcoinCashAddress, BitcoinCashAmount> destinations(final BitcoinCashPsbt psbt) {
-    if (psbt.hasTokens) {
-      throw Exception("Refusing to sign. CashTokens are not supported yet.");
-    }
-
     final Map<BitcoinCashAddress, BitcoinCashAmount> destMap = {};
     for (final output in psbt.recipients(accountHd)) {
       final address = output.address;
       final memo = output.memo;
+      final token = output.token;
+      final label = output.isChange ? ChangeLabel() : UnknownLabel();
       final BitcoinCashAddress destination;
-      if (address != null) {
-        destination = BitcoinCashAddress(output.isChange ? ChangeLabel() : UnknownLabel(), address);
-      } else if (memo != null) {
+      if (address != null && token != null) {
+        destination = BitcoinCashTokenAddress(label, address, token);
+      } else if (address != null) {
+        destination = BitcoinCashAddress(label, address);
+      } else if (memo != null && token == null) {
         destination = BitcoinCashMemo(memo);
       } else {
         throw Exception("Refusing to sign. Unknown recipient address.");
       }
-      destMap[destination] = BitcoinCashAmount(output.amount);
+      destMap[destination] = token == null
+          ? BitcoinCashAmount(output.amount)
+          : BitcoinCashTokenAmount(output.amount, token);
     }
     return destMap;
   }
