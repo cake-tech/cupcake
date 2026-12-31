@@ -5,7 +5,6 @@ import 'package:cupcake/coins/abstract/address.dart';
 import 'package:cupcake/coins/abstract/amount.dart';
 import 'package:cupcake/coins/abstract/wallet.dart';
 import 'package:cupcake/l10n/app_localizations.dart';
-import 'package:cupcake/utils/formatter_address.dart';
 import 'package:cupcake/view_model/unconfirmed_transaction_view_model.dart';
 import 'package:cupcake/views/widgets/guarded_gesture_detector.dart';
 import 'package:flutter/material.dart';
@@ -125,7 +124,16 @@ class UnconfirmedTransactionView {
                 ],
               ),
             ),
-            _buildContent(context),
+            // Everything that gets signed has to be reachable, also on a small screen
+            Flexible(
+              child: Scrollbar(
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  primary: true,
+                  child: _buildContent(context),
+                ),
+              ),
+            ),
             _buildFooter(context),
           ],
         ),
@@ -147,6 +155,8 @@ class UnconfirmedTransactionView {
           const SizedBox(height: 8),
           ListView.separated(
             shrinkWrap: true,
+            primary: false,
+            physics: const NeverScrollableScrollPhysics(),
             itemCount: viewModel.destMap.length,
             separatorBuilder: (final context, final index) => const SizedBox(height: 8),
             itemBuilder: (final context, final index) {
@@ -155,7 +165,8 @@ class UnconfirmedTransactionView {
               final amount = viewModel.destMap[address]!;
               return _buildAddressTile(
                 context,
-                address: address.address,
+                title: address.label.label.isEmpty ? 'Address' : address.label.label,
+                address: address.formatted,
                 amount: amount.toString(),
               );
             },
@@ -207,7 +218,8 @@ class UnconfirmedTransactionView {
 
   Widget _buildAddressTile(
     final BuildContext context, {
-    required final String address,
+    required final String title,
+    required final TextSpan address,
     required final String amount,
   }) {
     final itemTitleTextStyle = Theme.of(context).textTheme.bodyMedium!.copyWith(
@@ -233,17 +245,19 @@ class UnconfirmedTransactionView {
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 16,
             children: [
-              Text('Address', style: itemTitleTextStyle),
-              Text(amount, style: itemTitleTextStyle),
+              Text(title, style: itemTitleTextStyle),
+              Flexible(
+                child: Text(amount, textAlign: TextAlign.end, style: itemTitleTextStyle),
+              ),
             ],
           ),
           const SizedBox(height: 8),
           Text.rich(
-            formattedAddress(address),
+            address,
             style: addressTextStyle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),

@@ -1,6 +1,7 @@
 import 'package:cupcake/coins/abstract/coin.dart';
 import 'package:cupcake/coins/abstract/wallet.dart';
 import 'package:cupcake/coins/bitcoin/wallet_info.dart';
+import 'package:cupcake/coins/bitcoin_cash/wallet_info.dart';
 import 'package:cupcake/coins/litecoin/wallet_info.dart';
 import 'package:cupcake/coins/monero/wallet_info.dart';
 import 'package:cupcake/coins/zcash/wallet_info.dart';
@@ -47,6 +48,8 @@ abstract class CoinWalletInfo {
         return LitecoinWalletInfo(walletName);
       case Coins.zcash:
         return ZcashWalletInfo(walletName);
+      case Coins.bitcoinCash:
+        return BitcoinCashWalletInfo(walletName);
       case Coins.unknown:
         throw UnimplementedError("unknown coin");
     }
